@@ -36,12 +36,20 @@ export default function SalesTypeSection({ rows, detail, brandList, brandTypes, 
   const untagged = brandList.filter((b) => !brandTypes.get(b.brand));
   const untaggedWithSales = untagged.filter((b) => b.rev > 0);
 
+  const totalCell = (v: TypeAgg) => (
+    <td className="py-2 pr-3 text-right align-top">
+      <div className="font-semibold text-gray-800 tabular-nums">{won(v.rev)}</div>
+      <div className="text-sm font-medium text-gray-700 tabular-nums mt-0.5">이익률 {v.mrev > 0 ? `${Math.round((v.prof / v.mrev) * 100)}%` : '-'}</div>
+      <div className={`text-sm tabular-nums ${v.prof < 0 ? 'text-red-600' : 'text-gray-600'}`}>공헌이익 {won(v.prof)}</div>
+    </td>
+  );
   const cell = (key: string, v: TypeAgg, base: number) => (
     <td key={key} className="py-2 pr-3 text-right align-top">
       {v.rev > 0 ? (
         <>
           <div className="text-gray-800 tabular-nums">{won(v.rev)}</div>
-          <div className="text-xs text-gray-400 tabular-nums">{pct(v.rev, base)} · 이익률 {v.mrev > 0 ? `${Math.round((v.prof / v.mrev) * 100)}%` : '-'}</div>
+          <div className="text-sm font-medium text-gray-700 tabular-nums mt-0.5">비중 {pct(v.rev, base)} · 이익률 {v.mrev > 0 ? `${Math.round((v.prof / v.mrev) * 100)}%` : '-'}</div>
+          <div className={`text-sm tabular-nums ${v.prof < 0 ? 'text-red-600' : 'text-gray-600'}`}>공헌이익 {won(v.prof)}</div>
         </>
       ) : <span className="text-gray-300">−</span>}
     </td>
@@ -105,21 +113,21 @@ export default function SalesTypeSection({ rows, detail, brandList, brandTypes, 
                 <tr key={r.company} className="border-b border-gray-50">
                   <td className="py-2 pr-3 align-top">
                     <div className="font-medium text-gray-700">{r.company}</div>
-                    <div className="text-xs text-gray-400">전체의 {pct(r.total.rev, grand.rev)}</div>
+                    <div className="text-sm font-medium text-gray-600">전체의 {pct(r.total.rev, grand.rev)}</div>
                   </td>
                   {cols.map((b) => cell(b, r.buckets[b], r.total.rev))}
-                  <td className="py-2 pr-3 text-right align-top font-semibold text-gray-800 tabular-nums">{won(r.total.rev)}</td>
+                  {totalCell(r.total)}
                 </tr>
               ))}
               <tr className="bg-gray-50/70 font-semibold">
-                <td className="py-2 pr-3 text-gray-700">전체</td>
+                <td className="py-2 pr-3 text-gray-700 align-top">전체</td>
                 {cols.map((b) => cell(b, colTotals[b], grand.rev))}
-                <td className="py-2 pr-3 text-right text-gray-800 tabular-nums">{won(grand.rev)}</td>
+                {totalCell(grand)}
               </tr>
             </tbody>
           </table>
           <p className="text-xs text-gray-400 mt-2">
-            금액 = 매출(공급가액). 아래 숫자 = 그 사업자 매출 중 비중 · 공헌이익률. <b>도매</b>는 도매·직거래로 등록한 주문(브랜드 무관), 그 외는 브랜드에 지정한 유형으로 분류합니다.
+            금액 = 매출(공급가액). 둘째 줄 = 그 사업자 매출 중 비중 · 공헌이익률, 셋째 줄 = 공헌이익 금액. <b>도매</b>는 도매·직거래로 등록한 주문(브랜드 무관), 그 외는 브랜드에 지정한 유형으로 분류합니다.
             <br />ERP 이전(2026년 6월까지) 실적은 사업자별 브랜드 정보가 없어, <b>전체 사업자 조회 시 ‘과거 실적’ 한 줄</b>로 브랜드 실적표 기준 분류합니다(도매 구분 없음 · 상단 매출 합계와 소폭 다를 수 있음). 사업자를 선택하면 과거 구간은 미분류로 표시됩니다.
           </p>
           <div className="flex flex-wrap gap-2 mt-3">
