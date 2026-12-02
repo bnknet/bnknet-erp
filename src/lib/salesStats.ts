@@ -40,6 +40,7 @@ export interface OrderLine {
   profit: number; profitKnown: boolean; fee: number; unim: number;
   missCost: boolean; registered: boolean; feeFound: boolean; invCompany?: string;
   brand: string; isPast: boolean;
+  kind: '과거' | '도매' | '로켓그로스' | '일반'; // 주문 경로(판매 유형 집계에서 도매 구분 등에 사용)
 }
 
 /**
@@ -163,7 +164,7 @@ export function computeOrderLines(
         date, amt, rev: amt / VAT_DIV, qty, rep, mall, company, option,
         profit: amt - (Number(o.manual_cost) || 0), profitKnown: true,
         fee: 0, unim: 0, missCost: false, registered: true, feeFound: true,
-        invCompany: inv?.company, brand: '', isPast: true,
+        invCompany: inv?.company, brand: '', isPast: true, kind: '과거',
       });
       continue;
     }
@@ -174,7 +175,7 @@ export function computeOrderLines(
         date, amt, rev: amt / VAT_DIV, qty, rep, mall, company, option,
         profit: (amt - wcost - wship) / VAT_DIV, profitKnown: true,
         fee: 0, unim: 0, missCost: false, registered: true, feeFound: true,
-        invCompany: inv?.company, brand: inv?.brand || '', isPast: false,
+        invCompany: inv?.company, brand: inv?.brand || '', isPast: false, kind: '도매',
       });
       continue;
     }
@@ -188,7 +189,7 @@ export function computeOrderLines(
         date, amt, rev: amt / VAT_DIV, qty, rep, mall, company, option,
         profit: (amt - rcost - rdeduct) / VAT_DIV, profitKnown: true,
         fee: 0, unim: 0, missCost: false, registered: true, feeFound: true,
-        invCompany: inv?.company, brand: inv?.brand || '', isPast: false,
+        invCompany: inv?.company, brand: inv?.brand || '', isPast: false, kind: '로켓그로스',
       });
       continue;
     }
@@ -268,7 +269,7 @@ export function computeOrderLines(
       date, amt: effAmt, rev, qty, rep, mall, company, option,
       profit, profitKnown: known, fee: useFee, unim,
       missCost: !known, registered: reg, feeFound,
-      invCompany: invCompanyVal, brand: brandVal, isPast: false,
+      invCompany: invCompanyVal, brand: brandVal, isPast: false, kind: '일반',
     });
   }
 

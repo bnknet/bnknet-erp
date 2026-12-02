@@ -8,6 +8,8 @@ import { loadDbMatches } from '@/lib/orderConvert';
 import { normalizeMall, type MallFee } from '@/lib/mallFees';
 import { computeOrderLines } from '@/lib/salesStats';
 import { logCostChange } from '@/lib/costLog';
+import { SALES_BUCKETS, bucketOf, detailLabel, emptyAgg, emptyBuckets, type SalesBucket, type TypeAgg } from '@/lib/salesType';
+import SalesTypeSection, { type TypeRow } from './SalesTypeSection';
 import OpexTab from './OpexTab';
 
 // ── 타입 ─────────────────────────────────────────────
@@ -121,6 +123,9 @@ export default function SalesContent() {
   const [inventory, setInventory] = useState<InvRow[]>([]);
   const [fees, setFees] = useState<MallFee[]>([]);
   const [brandSales, setBrandSales] = useState<BrandSaleRow[]>([]);
+  // 브랜드별 판매 유형(홈쇼핑 제품/공식벤더) — db/brand_sales_types.sql. 테이블이 없으면 typeSupported=false(전부 미분류로 표시)
+  const [brandTypes, setBrandTypes] = useState<Map<string, string>>(new Map());
+  const [typeSupported, setTypeSupported] = useState(true);
   const [bomRows, setBomRows] = useState<{ set_name: string; component_name: string; component_qty: number }[]>([]);
   const [settleMap, setSettleMap] = useState<Map<string, { fee: number; cost: number; amount: number }>>(new Map());
   const [feeOverride, setFeeOverride] = useState<Map<string, number>>(new Map()); // 주문번호별 수수료율(%) 오버라이드
@@ -273,6 +278,11 @@ export default function SalesContent() {
         const bs = await supabaseFetchAll<BrandSaleRow>('/brand_sales?select=period_date,brand,sales,margin');
         setBrandSales(bs);
       } catch { /* brand_sales 미설정 시 건너뜀 */ }
+      try {
+        const bt = await supabaseFetchAll<{ brand: string; sales_type: string }>('/brand_sales_types?select=brand,sales_type');
+        setBrandTypes(new Map(bt.filter((b) => b.brand).map((b) => [b.brand, b.sales_type])));
+        setTypeSupported(true);
+      } catch { setTypeSupported(false); /* 테이블 미적용 — 화면에서 SQL 실행 안내 */ }
       try {
         const bom = await supabaseFetchAll<{ set_name: string; component_name: string; component_qty: number }>('/product_bom?select=set_name,component_name,component_qty');
         setBomRows(bom);
@@ -427,6 +437,29 @@ export default function SalesContent() {
     }
     const byBrand = Array.from(brandMap.entries()).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.sales - a.sales);
 
+    // 판매 유형별 매출 — 도매(주문 경로) 우선, 그 외는 브랜드 유형. 현재 기간·사업자 필터. 버킷 합 = 사업자 매출.
+    const typeCo = new Map<string, Record<SalesBucket, TypeAgg>>();
+    const typeDet = new Map<SalesBucket, Map<string, TypeAgg>>(SALES_BUCKETS.map((b) => [b, new Map<string, TypeAgg>()]));
+    const brandOnlineRev = new Map<string, number>(); // 설정 화면 정렬용(도매 제외 매출)
+    for (const r of flt) {
+      if (!cf(r.company)) continue;
+      if (r.date < ranges.curStart || r.date > ranges.curEnd) continue;
+      const b = bucketOf(r, brandTypes);
+      const add = (a: TypeAgg) => { a.rev += r.rev; if (r.profitKnown) { a.prof += r.profit; a.mrev += r.rev; } };
+      const row = typeCo.get(r.company) || emptyBuckets(); add(row[b]); typeCo.set(r.company, row);
+      const dm = typeDet.get(b)!; const lbl = detailLabel(r, b); const de = dm.get(lbl) || emptyAgg(); add(de); dm.set(lbl, de);
+      if (r.kind !== '도매' && r.brand) brandOnlineRev.set(r.brand, (brandOnlineRev.get(r.brand) || 0) + r.rev);
+    }
+    const typeRows: TypeRow[] = Array.from(typeCo.entries()).map(([company, buckets]) => ({
+      company, buckets,
+      total: SALES_BUCKETS.reduce((a, b) => ({ rev: a.rev + buckets[b].rev, prof: a.prof + buckets[b].prof, mrev: a.mrev + buckets[b].mrev }), emptyAgg()),
+    })).sort((a, b) => b.total.rev - a.total.rev);
+    const typeDetail = Object.fromEntries(SALES_BUCKETS.map((b) => [b,
+      Array.from(typeDet.get(b)!.entries()).map(([name, v]) => ({ name, ...v })).sort((x, y) => y.rev - x.rev)])) as Record<SalesBucket, { name: string; rev: number; prof: number; mrev: number }[]>;
+    // 설정용 브랜드 목록 = 재고에 등록된 전체 브랜드 ∪ 이 기간 매출 브랜드 (매출 큰 순)
+    const allBrands = new Set<string>(); for (const it of inventory) if (it.brand) allBrands.add(it.brand); for (const k of brandOnlineRev.keys()) allBrands.add(k);
+    const typeBrandList = Array.from(allBrands).map((brand) => ({ brand, rev: brandOnlineRev.get(brand) || 0 })).sort((a, b) => b.rev - a.rev || a.brand.localeCompare(b.brand));
+
     // 상품별 매출 — 대표상품명(matchProduct) 기준. 현재 기간·사업자 필터. 수량/매출/공헌이익
     const productMap = new Map<string, { qty: number; sales: number; margin: number }>();
     for (const r of flt) {
@@ -482,10 +515,33 @@ export default function SalesContent() {
       prev,
       trend, byMall, byCompany, byBrand, byProduct, missingEditable, missingUnreg, missingFee,
       missingCount: missingEditable.length + missingUnreg.length,
+      typeRows, typeDetail, typeBrandList,
     };
-  }, [orders, inventory, fees, brandSales, bomRows, settleMap, feeOverride, period, companyFilter, anchor, rangeStart, rangeEnd]);
+  }, [orders, inventory, fees, brandSales, bomRows, settleMap, feeOverride, period, companyFilter, anchor, rangeStart, rangeEnd, brandTypes]);
 
-  const { ranges, cur, prev, trend, byMall, byCompany, byBrand, byProduct, missingEditable, missingUnreg, missingFee, missingCount } = data;
+  const { ranges, cur, prev, trend, byMall, byCompany, byBrand, byProduct, missingEditable, missingUnreg, missingFee, missingCount, typeRows, typeDetail, typeBrandList } = data;
+
+  // 브랜드 유형 지정/해제 — 즉시 저장. 실패하면 화면을 되돌리고 알림.
+  async function saveBrandType(brand: string, type: string | null) {
+    if (!canSettle) return;
+    const before = brandTypes.get(brand) || null;
+    if (before === type) return;
+    const apply = (t: string | null) => setBrandTypes((m) => { const n = new Map(m); if (t) n.set(brand, t); else n.delete(brand); return n; });
+    apply(type);
+    try {
+      const res = type
+        ? await supabaseFetch('/brand_sales_types?on_conflict=brand', {
+            method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+            body: JSON.stringify([{ brand, sales_type: type, updated_by: user?.name || '', updated_at: new Date().toISOString() }]),
+          })
+        : await supabaseFetch(`/brand_sales_types?brand=eq.${encodeURIComponent(brand)}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+      const saved = res.ok ? await res.json() : null;
+      if (!res.ok || !Array.isArray(saved) || (type && saved.length !== 1)) throw new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      apply(before);
+      alert(`브랜드 유형 저장 실패 — 변경이 반영되지 않았습니다. (${e instanceof Error ? e.message : ''})\ndb/brand_sales_types.sql 적용 여부를 확인해 주세요.`);
+    }
+  }
   const marginPct = cur.mrev > 0 ? Math.round((cur.prof / cur.mrev) * 100) : null;
   const trendMax = Math.max(1, ...trend.map((t) => t.rev));
 
@@ -842,6 +898,10 @@ export default function SalesContent() {
           )}
         </div>
       </div>
+
+      {/* 판매 유형별 매출 — 홈쇼핑 제품 / 공식벤더 / 도매 */}
+      <SalesTypeSection rows={typeRows} detail={typeDetail} brandList={typeBrandList} brandTypes={brandTypes}
+        onSetType={saveBrandType} canEdit={canSettle} supported={typeSupported} periodLabel={ranges.label} companyFilter={companyFilter} />
 
       {/* 브랜드별 매출 (사업자 필터 반영) */}
       <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
