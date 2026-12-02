@@ -120,6 +120,7 @@ export default function SalesTypeSection({ rows, detail, brandList, brandTypes, 
           </table>
           <p className="text-xs text-gray-400 mt-2">
             금액 = 매출(공급가액). 아래 숫자 = 그 사업자 매출 중 비중 · 공헌이익률. <b>도매</b>는 도매·직거래로 등록한 주문(브랜드 무관), 그 외는 브랜드에 지정한 유형으로 분류합니다.
+            <br />ERP 이전(2026년 6월까지) 실적은 사업자별 브랜드 정보가 없어, <b>전체 사업자 조회 시 ‘과거 실적’ 한 줄</b>로 브랜드 실적표 기준 분류합니다(도매 구분 없음 · 상단 매출 합계와 소폭 다를 수 있음). 사업자를 선택하면 과거 구간은 미분류로 표시됩니다.
           </p>
           <div className="flex flex-wrap gap-2 mt-3">
             {cols.filter((b) => colTotals[b].rev > 0).map((b) => (
@@ -172,7 +173,7 @@ export default function SalesTypeSection({ rows, detail, brandList, brandTypes, 
                   <div key={b.brand} className="py-2 flex flex-wrap items-center gap-2">
                     <div className="flex-1 min-w-[120px]">
                       <div className={`font-medium ${cur ? 'text-gray-700' : 'text-red-600'}`}>{b.brand}</div>
-                      <div className="text-xs text-gray-400">이 기간 온라인 매출 {b.rev > 0 ? won(b.rev) : '없음'}</div>
+                      <div className="text-xs text-gray-400">이 기간 매출(도매 제외) {b.rev > 0 ? won(b.rev) : '없음'}</div>
                     </div>
                     <div className="flex gap-1">
                       {SALES_TYPES.map((t) => (

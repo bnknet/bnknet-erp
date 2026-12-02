@@ -8,7 +8,7 @@ import { loadDbMatches } from '@/lib/orderConvert';
 import { normalizeMall, type MallFee } from '@/lib/mallFees';
 import { computeOrderLines } from '@/lib/salesStats';
 import { logCostChange } from '@/lib/costLog';
-import { SALES_BUCKETS, bucketOf, detailLabel, emptyAgg, emptyBuckets, type SalesBucket, type TypeAgg } from '@/lib/salesType';
+import { SALES_BUCKETS, SALES_TYPES, bucketOf, detailLabel, emptyAgg, emptyBuckets, type SalesBucket, type TypeAgg } from '@/lib/salesType';
 import SalesTypeSection, { type TypeRow } from './SalesTypeSection';
 import OpexTab from './OpexTab';
 
@@ -441,23 +441,45 @@ export default function SalesContent() {
     const typeCo = new Map<string, Record<SalesBucket, TypeAgg>>();
     const typeDet = new Map<SalesBucket, Map<string, TypeAgg>>(SALES_BUCKETS.map((b) => [b, new Map<string, TypeAgg>()]));
     const brandOnlineRev = new Map<string, number>(); // 설정 화면 정렬용(도매 제외 매출)
+    // ERP 이전(과거) 실적은 주문에 브랜드가 없어 사업자별로는 유형을 나눌 수 없다.
+    // 전체 사업자 조회일 때만, 브랜드 실적표(brand_sales)가 있는 구간을 '과거 실적' 한 줄로 유형 분류한다(브랜드별 매출 섹션과 같은 자료).
+    const pastFrom = companyFilter === '전체' && brandSales.length
+      ? brandSales.reduce((m, b) => (b.period_date && b.period_date < m ? b.period_date : m), '9999-12-31') : '';
     for (const r of flt) {
       if (!cf(r.company)) continue;
       if (r.date < ranges.curStart || r.date > ranges.curEnd) continue;
+      if (r.kind === '과거' && pastFrom && r.date >= pastFrom) continue; // 아래 브랜드 실적표 행으로 대체(이중 집계 방지)
       const b = bucketOf(r, brandTypes);
       const add = (a: TypeAgg) => { a.rev += r.rev; if (r.profitKnown) { a.prof += r.profit; a.mrev += r.rev; } };
       const row = typeCo.get(r.company) || emptyBuckets(); add(row[b]); typeCo.set(r.company, row);
       const dm = typeDet.get(b)!; const lbl = detailLabel(r, b); const de = dm.get(lbl) || emptyAgg(); add(de); dm.set(lbl, de);
       if (r.kind !== '도매' && r.brand) brandOnlineRev.set(r.brand, (brandOnlineRev.get(r.brand) || 0) + r.rev);
     }
-    const typeRows: TypeRow[] = Array.from(typeCo.entries()).map(([company, buckets]) => ({
-      company, buckets,
-      total: SALES_BUCKETS.reduce((a, b) => ({ rev: a.rev + buckets[b].rev, prof: a.prof + buckets[b].prof, mrev: a.mrev + buckets[b].mrev }), emptyAgg()),
-    })).sort((a, b) => b.total.rev - a.total.rev);
+    const bucketSum = (buckets: Record<SalesBucket, TypeAgg>) =>
+      SALES_BUCKETS.reduce((a, b) => ({ rev: a.rev + buckets[b].rev, prof: a.prof + buckets[b].prof, mrev: a.mrev + buckets[b].mrev }), emptyAgg());
+    const typeRows: TypeRow[] = Array.from(typeCo.entries()).map(([company, buckets]) => ({ company, buckets, total: bucketSum(buckets) }))
+      .sort((a, b) => b.total.rev - a.total.rev);
+    if (pastFrom) {
+      const pastBuckets = emptyBuckets();
+      for (const b of brandSales) {
+        const d = b.period_date || '';
+        if (d < ranges.curStart || d > ranges.curEnd) continue;
+        const rev = (Number(b.sales) || 0) / VAT_DIV; const prof = Number(b.margin) || 0; // 과거 매출은 부가세 포함 → ÷1.1, 마진은 부가세 제외값
+        const t = brandTypes.get(b.brand) || '';
+        const bk: SalesBucket = (SALES_TYPES as readonly string[]).includes(t) ? (t as SalesBucket) : '미분류';
+        const add = (a: TypeAgg) => { a.rev += rev; a.prof += prof; a.mrev += rev; };
+        add(pastBuckets[bk]);
+        const dm = typeDet.get(bk)!; const lbl = bk === '미분류' ? `${b.brand} (유형 미지정)` : b.brand; const de = dm.get(lbl) || emptyAgg(); add(de); dm.set(lbl, de);
+        brandOnlineRev.set(b.brand, (brandOnlineRev.get(b.brand) || 0) + rev);
+      }
+      const pt = bucketSum(pastBuckets);
+      if (pt.rev > 0) typeRows.push({ company: '과거 실적 (ERP 이전 · 전 사업자)', buckets: pastBuckets, total: pt });
+    }
     const typeDetail = Object.fromEntries(SALES_BUCKETS.map((b) => [b,
       Array.from(typeDet.get(b)!.entries()).map(([name, v]) => ({ name, ...v })).sort((x, y) => y.rev - x.rev)])) as Record<SalesBucket, { name: string; rev: number; prof: number; mrev: number }[]>;
     // 설정용 브랜드 목록 = 재고에 등록된 전체 브랜드 ∪ 이 기간 매출 브랜드 (매출 큰 순)
     const allBrands = new Set<string>(); for (const it of inventory) if (it.brand) allBrands.add(it.brand); for (const k of brandOnlineRev.keys()) allBrands.add(k);
+    for (const b of brandSales) if (b.brand) allBrands.add(b.brand); // 과거 브랜드도 유형 지정 가능하게
     const typeBrandList = Array.from(allBrands).map((brand) => ({ brand, rev: brandOnlineRev.get(brand) || 0 })).sort((a, b) => b.rev - a.rev || a.brand.localeCompare(b.brand));
 
     // 상품별 매출 — 대표상품명(matchProduct) 기준. 현재 기간·사업자 필터. 수량/매출/공헌이익
