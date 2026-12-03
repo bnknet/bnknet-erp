@@ -238,6 +238,16 @@ export default function SalesContent() {
     } catch { /* 미설정 시 무시(요율표만 적용) */ }
   }
 
+  // 브랜드별 판매 유형 로드 (작은 테이블). 당일 로드와 함께 먼저 불러온다 —
+  // 3개월치 주문을 다 읽은 뒤에야 불러오면 그동안 저장된 유형이 '미지정'으로 잘못 보인다.
+  async function loadBrandTypes() {
+    try {
+      const bt = await supabaseFetchAll<{ brand: string; sales_type: string }>('/brand_sales_types?select=brand,sales_type');
+      setBrandTypes(new Map(bt.filter((b) => b.brand).map((b) => [b.brand, b.sales_type])));
+      setTypeSupported(true);
+    } catch { setTypeSupported(false); /* 테이블 미적용 — 화면에서 SQL 실행 안내 */ }
+  }
+
   // 초기 진입: '당일'만 먼저 빠르게 로드해 화면 즉시 표시. 3개월치는 뒤에서 백그라운드로 채운다.
   async function loadToday() {
     setLoading(true); setLoadError(null);
@@ -247,6 +257,7 @@ export default function SalesContent() {
         supabaseFetchAll<OrderRow>(ORDER_SELECT + `&upload_date=gte.${kstToday()}` + '&order=upload_date.asc'),
         supabaseFetchAll<InvRow>('/inventory?select=product_name,company,brand,cost_price'),
         supabaseFetchAll<MallFee>('/mall_fees?select=company,mall,rate'),
+        loadBrandTypes(),
       ]);
       setOrders(ord); setInventory(inv); setFees(fee);
       loadFeeOverride();
@@ -278,11 +289,7 @@ export default function SalesContent() {
         const bs = await supabaseFetchAll<BrandSaleRow>('/brand_sales?select=period_date,brand,sales,margin');
         setBrandSales(bs);
       } catch { /* brand_sales 미설정 시 건너뜀 */ }
-      try {
-        const bt = await supabaseFetchAll<{ brand: string; sales_type: string }>('/brand_sales_types?select=brand,sales_type');
-        setBrandTypes(new Map(bt.filter((b) => b.brand).map((b) => [b.brand, b.sales_type])));
-        setTypeSupported(true);
-      } catch { setTypeSupported(false); /* 테이블 미적용 — 화면에서 SQL 실행 안내 */ }
+      await loadBrandTypes();
       try {
         const bom = await supabaseFetchAll<{ set_name: string; component_name: string; component_qty: number }>('/product_bom?select=set_name,component_name,component_qty');
         setBomRows(bom);
