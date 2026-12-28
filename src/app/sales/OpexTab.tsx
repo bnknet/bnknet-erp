@@ -5,6 +5,7 @@ import { supabaseFetch, supabaseFetchAll } from '@/lib/supabase';
 import { computeOrderLines, type FullOrder, type FullInv, type SettleMap, type FeeOverrideMap } from '@/lib/salesStats';
 import { type MallFee } from '@/lib/mallFees';
 import { OPEX_CATEGORIES, OPEX_COMPANIES, INSURANCE_RATE, toSupply, type OpexCatDef, type OpexRow } from '@/lib/opex';
+import { salaryForYear, type SalaryYearRow } from '@/lib/salaryHistory';
 
 interface Props {
   orders: FullOrder[];
@@ -111,11 +112,17 @@ export default function OpexTab({ orders, inventory, fees, bomRows, settle, feeO
     return m;
   }, [resvDetail]);
   // 인사(HR) — 재직 직원 연봉·담당 사업자 → 인건비·4대보험 자동
-  const [employees, setEmployees] = useState<{ name?: string; company?: string; salary?: number; status?: string; salary_alloc?: Record<string, number> | null }[]>([]);
+  const [employees, setEmployees] = useState<{ id?: string; name?: string; company?: string; salary?: number; status?: string; salary_alloc?: Record<string, number> | null }[]>([]);
+  // 연도별 연봉(db/employee_salary_history.sql) — 조회하는 달의 연도 연봉으로 계산. 테이블이 없으면 빈 목록 → 기존처럼 현재 연봉 사용.
+  const [salaryHist, setSalaryHist] = useState<SalaryYearRow[]>([]);
   useEffect(() => {
     (async () => {
       try {
-        const data = await supabaseFetchAll<{ name?: string; company?: string; salary?: number; status?: string; salary_alloc?: Record<string, number> | null }>('/employees?select=name,company,salary,status,salary_alloc');
+        const [data, hist] = await Promise.all([
+          supabaseFetchAll<{ id?: string; name?: string; company?: string; salary?: number; status?: string; salary_alloc?: Record<string, number> | null }>('/employees?select=id,name,company,salary,status,salary_alloc'),
+          supabaseFetchAll<SalaryYearRow>('/employee_salary_history?select=employee_id,year,salary,incentive').catch(() => []),
+        ]);
+        setSalaryHist(hist);
         setEmployees(Array.isArray(data) ? data : []);
       } catch { setEmployees([]); }
     })();
@@ -189,6 +196,7 @@ export default function OpexTab({ orders, inventory, fees, bomRows, settle, feeO
   const parse = (s: string) => Number(String(s).replace(/[^0-9.-]/g, '')) || 0;
 
   // 직원별 사업자 기여(월 급여): 배분(salary_alloc)이 있으면 사업자별로 나눠서, 없으면 소속 1곳에 연봉÷12.
+  // 연봉은 조회 중인 연도 기준(연도별 기록 → 없으면 그 이전 가장 최근 연도 → 없으면 현재 연봉).
   const empContribs = useMemo(() => {
     const out: { name: string; company: string; monthly: number; annual: number; alloc: boolean }[] = [];
     for (const e of employees) {
@@ -201,12 +209,12 @@ export default function OpexTab({ orders, inventory, fees, bomRows, settle, feeO
           if (a > 0) out.push({ name, company: co, monthly: a / 12, annual: a, alloc: true });
         }
       } else {
-        const a = Number(e.salary) || 0;
+        const a = salaryForYear(salaryHist, String(e.id || ''), year, Number(e.salary) || 0);
         if (a > 0) out.push({ name, company: e.company || '', monthly: a / 12, annual: a, alloc: false });
       }
     }
     return out;
-  }, [employees]);
+  }, [employees, salaryHist, year]);
 
   // 인사(연봉) 자동: 위 기여를 사업자별로 합 → 4대보험(insurance) = 급여×보험율.
   // ※ 인건비(labor)는 자동 반영하지 않는다 — 급여는 지출결의서로 등록되므로 이중 반영 방지.

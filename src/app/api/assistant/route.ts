@@ -7,6 +7,7 @@ import { computeOrderLines, type FullOrder, type FullInv } from '@/lib/salesStat
 import { repNameFor, loadDbMatches } from '@/lib/orderConvert';
 import type { MallFee } from '@/lib/mallFees';
 import { OPEX_COMPANIES, OPEX_CATEGORIES, INSURANCE_RATE, toSupply } from '@/lib/opex';
+import { salaryForYear, type SalaryYearRow } from '@/lib/salaryHistory';
 
 // ── 슬랙 ERP 비서 (DM 개인봇 + 팀 채널봇) ───────────────────────────
 // 직원이 슬랙에서 ERP 데이터를 자연어로 물어보면, Claude가 읽기 전용 도구로 Supabase를 조회·추론해 답한다.
@@ -384,8 +385,10 @@ async function runProfitSummary(input: { year_month?: string; company?: string }
       supabaseFetchAll<{ approval_id?: string; amount?: number; opex_category?: string; canceled?: boolean; opex_excluded?: boolean }>('/approval_items?opex_category=not.is.null&select=approval_id,amount,opex_category,canceled,opex_excluded')
         .catch(() => supabaseFetchAll<{ approval_id?: string; amount?: number; opex_category?: string; canceled?: boolean; opex_excluded?: boolean }>('/approval_items?opex_category=not.is.null&select=approval_id,amount,opex_category,canceled'))
         .catch(() => []),
-      supabaseFetchAll<{ company?: string; salary?: number; status?: string; salary_alloc?: Record<string, number> | null }>('/employees?select=company,salary,status,salary_alloc').catch(() => []),
+      supabaseFetchAll<{ id?: string; company?: string; salary?: number; status?: string; salary_alloc?: Record<string, number> | null }>('/employees?select=id,company,salary,status,salary_alloc').catch(() => []),
     ]);
+    // 연도별 연봉(영업이익 탭과 같은 규칙: 조회 연도 기록 → 그 이전 최근 연도 → 현재 연봉). 테이블이 없으면 빈 목록.
+    const salaryHist = await supabaseFetchAll<SalaryYearRow>(`/employee_salary_history?select=employee_id,year,salary,incentive&year=lte.${y}`).catch(() => []);
     const settle = new Map<string, { fee: number; cost: number; amount: number }>();
     for (const s of stRows) if (s.order_number) settle.set(String(s.order_number), { fee: Number(s.fee) || 0, cost: Number(s.cost) || 0, amount: Number(s.amount) || 0 });
     const feeOverride = new Map<string, number>();
@@ -427,7 +430,7 @@ async function runProfitSummary(input: { year_month?: string; company?: string }
         if (alloc) {
           for (const [co, annual] of Object.entries(alloc)) { const mn = (Number(annual) || 0) / 12; if (mn > 0 && OPEX_COMPANIES.includes(co)) add(co, mn * INSURANCE_RATE); }
         } else {
-          const mn = (Number(e.salary) || 0) / 12; const co = e.company || '';
+          const mn = salaryForYear(salaryHist, String(e.id || ''), y, Number(e.salary) || 0) / 12; const co = e.company || '';
           if (mn > 0 && OPEX_COMPANIES.includes(co)) add(co, mn * INSURANCE_RATE);
         }
       }
