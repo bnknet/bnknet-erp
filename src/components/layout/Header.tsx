@@ -9,6 +9,7 @@ const pageTitles: Record<string, string> = {
   '/sales': '매출 현황',
   '/orders': '주문 변환',
   '/sales-target': '매출 목표',
+  '/coupang-price': '쿠팡 가격',
   '/inventory': '재고 관리',
   '/products': '상품 마스터',
   '/approval': '결재',

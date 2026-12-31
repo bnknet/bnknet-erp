@@ -6,7 +6,7 @@ import { buildFeeMap, lookupFee, type MallFee } from './mallFees';
 
 // ── 공헌이익(정석) 라인별 계산 — 매출현황·주문조회가 '같은 함수'를 공유 ──────────
 // 숫자가 화면마다 달라지지 않도록, 라인별 매출/공헌이익 계산은 여기 한 곳에서만 한다.
-const UNIT_SHIPPING = 2300; // 건당 택배 운임(과세). 합구매는 주문당 1회만.
+export const UNIT_SHIPPING = 2300; // 건당 택배 운임(과세). 합구매는 주문당 1회만.
 const VAT_DIV = 1.1;        // 부가세 제거(공급가액 환산)
 
 export interface FullOrder {

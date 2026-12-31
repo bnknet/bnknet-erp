@@ -17,6 +17,7 @@ export const MENU_GROUPS: MenuGroup[] = [
       { href: '/orders', label: '주문 변환', icon: '📦' },
       { href: '/sales-target', label: '매출 목표', icon: '🎯' },
       { href: '/mall-fees', label: '몰 수수료', icon: '🧾', roles: ['ceo', 'admin', 'sales'] },
+      { href: '/coupang-price', label: '쿠팡 가격', icon: '🏷️', roles: ['ceo', 'admin'] },
     ],
   },
   {
